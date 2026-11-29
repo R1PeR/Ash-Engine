@@ -88,7 +88,7 @@ void UITestMode_OnStart(Context* context, void* data)
     state->cameraEntity.position.y = state->camera.position.y;
     state->cameraEntity.scale      = 1.0f / state->camera.zoom;
 
-    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera);
+    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera, state->arena, 16, 16);
 
     Sprite_Initialize(&state->testSprite);
     state->testSprite.currentTexture = &state->tileTextures[0];

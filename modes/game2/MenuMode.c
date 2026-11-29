@@ -31,8 +31,14 @@ void MenuMode_OnStart(Context* context, void* data)
     state->cameraEntity.position.y = state->camera.position.y;
     state->cameraEntity.scale      = 1.0f / state->camera.zoom;
 
-    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera);
+    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera, state->arena, 32, 32);
     UI_SetParentEntity(&state->uiState, &state->cameraEntity);
+
+    UI_Initialize(&state->debugState, &state->renderStack, state->window, &state->camera, state->arena, 32, 32);
+    UI_SetParentEntity(&state->debugState, &state->cameraEntity);
+
+    UI_Initialize(&state->scrollState, &state->renderStack, state->window, &state->camera, state->arena, 32, 32);
+    UI_SetParentEntity(&state->scrollState, &state->cameraEntity);
 
     RenderStack_Initialize(&state->renderStack, state->renderStackItems, RENDERSTACKITEM_MAX);
 
@@ -68,8 +74,8 @@ void MenuMode_Update(Context* context, void* data)
         {
             UI_Layout(&state->uiState, LayoutVertical);
             UI_Center(&state->uiState, CenterBoth);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingType_Frame);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingType_Content);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingFrame);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingContent);
             if (UI_Button(&state->uiState, "Start Game", 2.0f, state->fontTextures))
             {
                 Arena     arena    = Arena_ScratchCreate(state->arena);
@@ -94,7 +100,7 @@ void MenuMode_Update(Context* context, void* data)
     }
     UI_End(&state->uiState);
 
-    ArenaDebugFrame_DisplayFrame(&state->debugArena, &state->uiState, state->fontTextures, state->arena);
+    ArenaDebugFrame_DisplayFrame(&state->debugArena, &state->debugState, state->fontTextures, state->arena);
 
     RenderStack_PopMode2d(&state->renderStack);
     RenderStack_PopCamera2d(&state->renderStack);
@@ -127,5 +133,5 @@ void MenuMode_OnResume(Context* context, void* data)
     state->cameraEntity.position.y = state->camera.position.y;
     state->cameraEntity.scale      = 1.0f / state->camera.zoom;
 
-    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera);
+    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera, state->arena, 16, 16);
 }

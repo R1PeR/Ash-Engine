@@ -71,7 +71,7 @@ void PlaceTileAt(MapEditorMode* state, Vector3Int gridPos)
 
 void HandleCameraInput(MapEditorMode* state)
 {
-    
+
     if (state->data.uiInputHandled)
         return;
 
@@ -228,8 +228,8 @@ void UpdateTexturePane(MapEditorMode* state, Vector4Float bounds)
             UI_Size(&state->uiState, 0.2f);
             UI_Layout(&state->uiState, LayoutHorizontal);
             UI_Center(&state->uiState, CenterBoth);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingType_Frame);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingType_Content);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingFrame);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingContent);
             for (int l = 0; l < MAP_MAX_LAYERS; l++)
             {
                 snprintf(label[l], sizeof(label), "L%d", l);
@@ -250,8 +250,8 @@ void UpdateTexturePane(MapEditorMode* state, Vector4Float bounds)
             UI_Size(&state->uiState, 0.2f);
             UI_Layout(&state->uiState, LayoutHorizontal);
             UI_Center(&state->uiState, CenterBoth);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingType_Frame);
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingType_Content);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.00, 0.00 }), PaddingFrame);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.00, 0.00, 0.01, 0.01 }), PaddingContent);
             for (int t = 0; t < 5; t++)
             {
                 if (UI_Toggle(&state->uiState, typeLabels[t], state->data.tileType == (TileType)t, 1.0,
@@ -264,7 +264,7 @@ void UpdateTexturePane(MapEditorMode* state, Vector4Float bounds)
 
         UI_Frame(&state->uiState);
         {
-            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.01, 0.01 }), PaddingType_Frame);
+            UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.01, 0.01, 0.01, 0.01 }), PaddingFrame);
             state->data.selectedTile = UI_TileGrid(&state->uiState, state->tileTextures, TILESET_COUNT, PANE_TILE_COLS,
                                                    state->data.selectedTile);
         }
@@ -293,8 +293,8 @@ void UpdateInfoPane(MapEditorMode* state, Vector4Float bounds)
         UI_Frame(&state->uiState);
         UI_Layout(&state->uiState, LayoutVertical);
         UI_Center(&state->uiState, CenterVertical);
-        UI_Padding(&state->uiState, { 5, 5, 0, 0 }, PaddingType_Frame);
-        UI_Padding(&state->uiState, { 0, 0, 5, 5 }, PaddingType_Content);
+        UI_Padding(&state->uiState, { 5, 5, 0, 0 }, PaddingFrame);
+        UI_Padding(&state->uiState, { 0, 0, 5, 5 }, PaddingContent);
         UI_Text(&state->uiState, layer, 1.0, state->fontTextures);
         UI_Text(&state->uiState, type, 1.0, state->fontTextures);
         UI_Text(&state->uiState, tile, 1.0, state->fontTextures);
@@ -558,7 +558,7 @@ void MapEditorMode_OnStart(Context* context, void* data)
 
     RenderStack_Initialize(&state->renderStack, state->renderStackItems, RENDERSTACKITEM_MAX);
 
-    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera);
+    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera, state->arena, 32, 32);
     UI_SetParentEntity(&state->uiState, &state->cameraEntity);
 }
 
@@ -582,7 +582,7 @@ void MapEditorMode_Update(Context* context, void* data)
     Vector4Float texturePaneBounds = UI_GetBounds(&state->uiState, AnchorTopRight, { 0.0, 0.0, 0.5, 1.0 });
     Vector4Float infoPaneBounds    = UI_GetBounds(&state->uiState, AnchorTopLeft, { 0.0, 0.0, 0.3, 0.3 });
     state->data.uiInputHandled     = UI_IsMouseOverBounds(&state->uiState, texturePaneBounds)
-                                 || UI_IsMouseOverBounds(&state->uiState, infoPaneBounds);
+                                     || UI_IsMouseOverBounds(&state->uiState, infoPaneBounds);
 
     RenderStack_Clear(&state->renderStack);
     RenderStack_PushClearScreen(&state->renderStack, (Color){ 0, 0, 0, 255 });

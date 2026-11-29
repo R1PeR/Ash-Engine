@@ -20,6 +20,8 @@ struct MenuMode
     TextureData     fontAtlasBase;
     Entity2D        cameraEntity;
     UI_State        uiState;
+    UI_State        debugState;
+    UI_State        scrollState;
     Window*         window;
     Arena*          arena;
     DeltaTime       deltaTime;

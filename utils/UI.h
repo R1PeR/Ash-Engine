@@ -50,8 +50,8 @@ enum UI_GraphType2d
 
 enum UI_PaddingType
 {
-    PaddingType_Frame,
-    PaddingType_Content
+    PaddingFrame,
+    PaddingContent
 };
 
 struct UI_PaddingData
@@ -106,9 +106,18 @@ struct UI_SpriteData
 struct UI_FrameData
 {
     bool     scrollable;
-    float    contentHeight;
-    uint16_t widgetId;
-    // float    size;
+    uint16_t widgetStateIndex;
+
+    Vector4Float  bounds;
+    int           childStart;
+    int           childEnd;
+    uint16_t      childCount;
+    UI_LayoutType layout;
+    UI_CenterType center;
+    Vector4Float  framePadding;
+    Vector4Float  contentPadding;
+    UI_SizeData   size;
+    float         scrollContentHeight;
 };
 
 struct UI_TileGridData
@@ -117,7 +126,7 @@ struct UI_TileGridData
     int          textureCount;
     int          cols;
     int          selectedTile;
-    uint16_t     widgetId;
+    uint16_t     widgetStateIndex;
 };
 
 struct UI_ButtonData
@@ -125,7 +134,7 @@ struct UI_ButtonData
     const char*  text;
     float        scale;
     TextureData* font;
-    uint16_t     widgetId;
+    uint16_t     widgetStateIndex;
 };
 
 struct UI_SliderData
@@ -133,7 +142,7 @@ struct UI_SliderData
     float    value;
     float    min;
     float    max;
-    uint16_t widgetId;
+    uint16_t widgetStateIndex;
 };
 
 struct UI_ListData
@@ -143,8 +152,8 @@ struct UI_ListData
     float        textScale;
     float        itemHeight;
     TextureData* font;
-    uint16_t     widgetId;
     bool         showScroll;
+    uint16_t     widgetStateIndex;
 };
 
 struct UI_Graph1DData
@@ -202,20 +211,29 @@ struct UI_Stack
     };
 };
 
+struct UI_WidgetState
+{
+    union
+    {
+        bool  buttonClicked;
+        bool  toggleState;
+        float sliderValue;
+        bool  sliderDragging;
+        int   listSelected;
+        int   tileGridSelected;
+        float scrollOffset;
+    };
+};
+
 struct UI_State
 {
-    UI_Stack item[UI_MAX_STACK_DEPTH];
-    uint16_t itemCount;
+    UI_Stack* item;
+    uint16_t  itemCount;
+    uint16_t  itemCapacity;
 
-    uint16_t widgetIdCounter;
-
-    bool  buttonClicked[UI_MAX_WIDGETS];
-    bool  toggleState[UI_MAX_WIDGETS];
-    float sliderValue[UI_MAX_WIDGETS];
-    bool  sliderDragging[UI_MAX_WIDGETS];
-    int   listSelected[UI_MAX_WIDGETS];
-    int   tileGridSelected[UI_MAX_WIDGETS];
-    float scrollOffset[UI_MAX_WIDGETS];
+    UI_WidgetState* widgetState;
+    uint16_t        widgetStateCount;
+    uint16_t        widgetStateCapacity;
 
     RenderStack* renderStack;
 
@@ -226,9 +244,11 @@ struct UI_State
     Entity2D* parentEntity;
     Camera2D* camera;
     UI_Theme  theme;
+    Arena*    arena;
 };
 
-void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, Camera2D* camera);
+void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, Camera2D* camera, Arena* arena,
+                   uint16_t itemMaxCount, uint16_t stateMaxCount);
 void UI_SetParentEntity(UI_State* uiState, Entity2D* entity);
 void UI_SetTheme(UI_State* uiState, struct UI_Theme theme);
 

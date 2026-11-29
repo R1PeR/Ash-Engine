@@ -8,18 +8,15 @@
 #include <assert.h>
 #include <string.h>
 
-void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, Camera2D* camera)
+void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, Camera2D* camera, Arena* arena,
+                   uint16_t itemMaxCount, uint16_t stateMaxCount)
 {
     assert(renderStack != NULL);
     assert(window != NULL);
     uiState->renderStack = renderStack;
-    for (uint16_t i = 0; i < UI_MAX_WIDGETS; i++)
-    {
-        uiState->tileGridSelected[i] = -1;
-    }
-    uiState->window = window;
-    uiState->camera = camera;
-    uiState->theme  = {
+    uiState->window      = window;
+    uiState->camera      = camera;
+    uiState->theme       = {
         { 30, 30, 45, 200 },    /* frameBg             */
         { 80, 80, 120, 255 },   /* frameOutline        */
         { 95, 95, 140, 255 },   /* frameHighlight      */
@@ -45,6 +42,13 @@ void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, 
         { 250, 100, 100, 255 }, /* graphPointColor    */
         2.0f                    /* bevel               */
     };
+    uiState->widgetState         = Arena_PushArray(UI_WidgetState, arena, stateMaxCount);
+    uiState->widgetStateCount    = 0;
+    uiState->widgetStateCapacity = stateMaxCount;
+
+    uiState->item         = Arena_PushArray(UI_Stack, arena, itemMaxCount);
+    uiState->itemCount    = 0;
+    uiState->itemCapacity = itemMaxCount;
 }
 
 void UI_SetParentEntity(UI_State* uiState, Entity2D* entity)
@@ -60,15 +64,15 @@ void UI_SetTheme(UI_State* uiState, struct UI_Theme theme)
 
 void UI_Begin(UI_State* uiState, Vector4Float bounds)
 {
-    uiState->bounds          = bounds;
-    uiState->itemCount       = 0;
-    uiState->widgetIdCounter = 0;
-    uiState->mouseCaptured   = false;
+    uiState->bounds           = bounds;
+    uiState->mouseCaptured    = false;
+    uiState->itemCount        = 0;
+    uiState->widgetStateCount = 0;
 }
 
 void UI_Layout(UI_State* uiState, UI_LayoutType layout)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].layout = layout;
     uiState->item[uiState->itemCount].type   = StackType_Layout;
     uiState->itemCount++;
@@ -76,7 +80,7 @@ void UI_Layout(UI_State* uiState, UI_LayoutType layout)
 
 void UI_Center(UI_State* uiState, UI_CenterType mode)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].centeringMode = mode;
     uiState->item[uiState->itemCount].type          = StackType_Centering;
     uiState->itemCount++;
@@ -84,7 +88,7 @@ void UI_Center(UI_State* uiState, UI_CenterType mode)
 
 void UI_Padding(UI_State* uiState, Vector4Float padding, UI_PaddingType type)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].padding.value = padding;
     uiState->item[uiState->itemCount].padding.type  = type;
     uiState->item[uiState->itemCount].type          = StackType_Padding;
@@ -93,17 +97,27 @@ void UI_Padding(UI_State* uiState, Vector4Float padding, UI_PaddingType type)
 
 void UI_Frame(UI_State* uiState)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uiState->item[uiState->itemCount].type                = StackType_Frame;
-    uiState->item[uiState->itemCount].frame.scrollable    = false;
-    uiState->item[uiState->itemCount].frame.contentHeight = 0;
-    uiState->item[uiState->itemCount].frame.widgetId      = 0;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    uiState->item[uiState->itemCount].type                      = StackType_Frame;
+    uiState->item[uiState->itemCount].frame.scrollable          = false;
+    uiState->item[uiState->itemCount].frame.scrollContentHeight = 0;
+    uiState->item[uiState->itemCount].frame.bounds              = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.childStart          = 0;
+    uiState->item[uiState->itemCount].frame.childEnd            = 0;
+    uiState->item[uiState->itemCount].frame.childCount          = 0;
+    uiState->item[uiState->itemCount].frame.layout              = LayoutVertical;
+    uiState->item[uiState->itemCount].frame.center              = CenterNone;
+    uiState->item[uiState->itemCount].frame.framePadding        = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.contentPadding      = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.size                = 0.0f;
+    uiState->item[uiState->itemCount].frame.widgetStateIndex    = 0;
+
     uiState->itemCount++;
 }
 
 void UI_Size(UI_State* uiState, float sizeRatio)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     assert(sizeRatio > 0.0f && sizeRatio <= 1.0f);
     uiState->item[uiState->itemCount].type = StackType_Size;
     uiState->item[uiState->itemCount].size = sizeRatio;
@@ -112,19 +126,29 @@ void UI_Size(UI_State* uiState, float sizeRatio)
 
 void UI_ScrollFrame(UI_State* uiState, float contentHeight)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid                                          = uiState->widgetIdCounter++;
-    uiState->item[uiState->itemCount].type                = StackType_Frame;
-    uiState->item[uiState->itemCount].frame.scrollable    = true;
-    uiState->item[uiState->itemCount].frame.contentHeight = contentHeight;
-    uiState->item[uiState->itemCount].frame.widgetId      = wid;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
+    uiState->item[uiState->itemCount].type                      = StackType_Frame;
+    uiState->item[uiState->itemCount].frame.scrollable          = true;
+    uiState->item[uiState->itemCount].frame.scrollContentHeight = contentHeight;
+    uiState->item[uiState->itemCount].frame.widgetStateIndex    = uiState->widgetStateCount;
+    uiState->item[uiState->itemCount].frame.bounds              = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.childStart          = 0;
+    uiState->item[uiState->itemCount].frame.childEnd            = 0;
+    uiState->item[uiState->itemCount].frame.childCount          = 0;
+    uiState->item[uiState->itemCount].frame.layout              = LayoutVertical;
+    uiState->item[uiState->itemCount].frame.center              = CenterNone;
+    uiState->item[uiState->itemCount].frame.framePadding        = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.contentPadding      = { 0, 0, 0, 0 };
+    uiState->item[uiState->itemCount].frame.size                = 0.0f;
     uiState->itemCount++;
+    uiState->widgetStateCount++;
 }
 
 void UI_Text(UI_State* uiState, const char* text, float scale, TextureData* font)
 {
     assert(text != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].type          = StackType_Text;
     uiState->item[uiState->itemCount].text.text     = (char*)text;
     uiState->item[uiState->itemCount].text.textSize = strlen(text);
@@ -136,7 +160,7 @@ void UI_Text(UI_State* uiState, const char* text, float scale, TextureData* font
 void UI_Sprite(UI_State* uiState, Sprite* sprite)
 {
     assert(sprite != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].type          = StackType_Sprite;
     uiState->item[uiState->itemCount].sprite.sprite = sprite;
     uiState->itemCount++;
@@ -145,34 +169,33 @@ void UI_Sprite(UI_State* uiState, Sprite* sprite)
 bool UI_Button(UI_State* uiState, const char* text, float scale, TextureData* font)
 {
     assert(text != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid                                      = uiState->widgetIdCounter++;
-    uiState->item[uiState->itemCount].type            = StackType_Button;
-    uiState->item[uiState->itemCount].button.text     = text;
-    uiState->item[uiState->itemCount].button.scale    = scale;
-    uiState->item[uiState->itemCount].button.font     = font;
-    uiState->item[uiState->itemCount].button.widgetId = wid;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
+    uiState->item[uiState->itemCount].type                    = StackType_Button;
+    uiState->item[uiState->itemCount].button.text             = text;
+    uiState->item[uiState->itemCount].button.scale            = scale;
+    uiState->item[uiState->itemCount].button.font             = font;
+    uiState->item[uiState->itemCount].button.widgetStateIndex = uiState->widgetStateCount;
     uiState->itemCount++;
+    uiState->widgetStateCount++;
 
-    bool result                 = uiState->buttonClicked[wid];
-    uiState->buttonClicked[wid] = false;
-    return result;
+    return uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked;
 }
 
 float UI_Slider(UI_State* uiState, float value, float min, float max)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid                                      = uiState->widgetIdCounter++;
-    uiState->item[uiState->itemCount].type            = StackType_Slider;
-    uiState->item[uiState->itemCount].slider.value    = value;
-    uiState->item[uiState->itemCount].slider.min      = min;
-    uiState->item[uiState->itemCount].slider.max      = max;
-    uiState->item[uiState->itemCount].slider.widgetId = wid;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
+    uiState->item[uiState->itemCount].type                      = StackType_Slider;
+    uiState->item[uiState->itemCount].slider.value              = value;
+    uiState->item[uiState->itemCount].slider.min                = min;
+    uiState->item[uiState->itemCount].slider.max                = max;
+    uiState->item[uiState->itemCount].slider.widgetStateIndex   = uiState->widgetStateCount;
+    uiState->widgetState[uiState->widgetStateCount].sliderValue = value;
     uiState->itemCount++;
+    uiState->widgetStateCount++;
 
-    if (uiState->sliderDragging[wid])
-        return uiState->sliderValue[wid];
-    return value;
+    return uiState->widgetState[uiState->widgetStateCount - 1].sliderValue;
 }
 
 int UI_List(UI_State* uiState, const char** items, int itemCount, float textScale, float itemHeight, TextureData* font,
@@ -180,43 +203,45 @@ int UI_List(UI_State* uiState, const char** items, int itemCount, float textScal
 {
     assert(items != NULL);
     assert(font != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid                                      = uiState->widgetIdCounter++;
-    uiState->item[uiState->itemCount].type            = StackType_List;
-    uiState->item[uiState->itemCount].list.items      = items;
-    uiState->item[uiState->itemCount].list.itemCount  = itemCount;
-    uiState->item[uiState->itemCount].list.textScale  = textScale;
-    uiState->item[uiState->itemCount].list.itemHeight = itemHeight;
-    uiState->item[uiState->itemCount].list.font       = font;
-    uiState->item[uiState->itemCount].list.showScroll = showScroll;
-    uiState->item[uiState->itemCount].list.widgetId   = wid;
-    uiState->itemCount++;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
+    uiState->item[uiState->itemCount].type                  = StackType_List;
+    uiState->item[uiState->itemCount].list.items            = items;
+    uiState->item[uiState->itemCount].list.itemCount        = itemCount;
+    uiState->item[uiState->itemCount].list.textScale        = textScale;
+    uiState->item[uiState->itemCount].list.itemHeight       = itemHeight;
+    uiState->item[uiState->itemCount].list.font             = font;
+    uiState->item[uiState->itemCount].list.showScroll       = showScroll;
+    uiState->item[uiState->itemCount].list.widgetStateIndex = uiState->widgetStateCount;
 
-    return uiState->listSelected[wid];
+    uiState->itemCount++;
+    uiState->widgetStateCount++;
+
+    return uiState->widgetState[uiState->widgetStateCount - 1].listSelected;
 }
 
 bool UI_Toggle(UI_State* uiState, const char* text, bool active, float scale, TextureData* font)
 {
     assert(text != NULL);
     assert(font != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid                                      = uiState->widgetIdCounter++;
-    uiState->item[uiState->itemCount].type            = StackType_Toggle;
-    uiState->item[uiState->itemCount].button.text     = text;
-    uiState->item[uiState->itemCount].button.scale    = scale;
-    uiState->item[uiState->itemCount].button.font     = font;
-    uiState->item[uiState->itemCount].button.widgetId = wid;
-    uiState->toggleState[wid]                         = active;
-    uiState->itemCount++;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
+    uiState->item[uiState->itemCount].type                      = StackType_Toggle;
+    uiState->item[uiState->itemCount].button.text               = text;
+    uiState->item[uiState->itemCount].button.scale              = scale;
+    uiState->item[uiState->itemCount].button.font               = font;
+    uiState->item[uiState->itemCount].button.widgetStateIndex   = uiState->widgetStateCount;
+    uiState->widgetState[uiState->widgetStateCount].toggleState = active;
 
-    bool result                 = uiState->buttonClicked[wid];
-    uiState->buttonClicked[wid] = false;
-    return result;
+    uiState->itemCount++;
+    uiState->widgetStateCount++;
+
+    return uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked;
 }
 
 void UI_Separator(UI_State* uiState)
 {
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].type = StackType_Separator;
     uiState->itemCount++;
 }
@@ -224,24 +249,26 @@ void UI_Separator(UI_State* uiState)
 int UI_TileGrid(UI_State* uiState, TextureData* textures, int textureCount, int columns, int selectedTile)
 {
     assert(textures != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
-    uint16_t wid = uiState->widgetIdCounter++;
+    assert(uiState->itemCount < uiState->itemCapacity);
+    assert(uiState->widgetStateCount < uiState->widgetStateCapacity);
 
-    uiState->item[uiState->itemCount].type                  = StackType_TileGrid;
-    uiState->item[uiState->itemCount].tileGrid.textures     = textures;
-    uiState->item[uiState->itemCount].tileGrid.textureCount = textureCount;
-    uiState->item[uiState->itemCount].tileGrid.cols         = columns;
-    uiState->item[uiState->itemCount].tileGrid.selectedTile = selectedTile;
-    uiState->item[uiState->itemCount].tileGrid.widgetId     = wid;
+    uiState->item[uiState->itemCount].type                      = StackType_TileGrid;
+    uiState->item[uiState->itemCount].tileGrid.textures         = textures;
+    uiState->item[uiState->itemCount].tileGrid.textureCount     = textureCount;
+    uiState->item[uiState->itemCount].tileGrid.cols             = columns;
+    uiState->item[uiState->itemCount].tileGrid.selectedTile     = selectedTile;
+    uiState->item[uiState->itemCount].tileGrid.widgetStateIndex = uiState->widgetStateCount;
+
     uiState->itemCount++;
+    uiState->widgetStateCount++;
 
-    return uiState->tileGridSelected[wid];
+    return uiState->widgetState[uiState->widgetStateCount - 1].tileGridSelected;
 }
 
 void UI_Graph1D(UI_State* uiState, float* values, int valueCount, UI_GraphType1d graphType)
 {
     assert(values != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].type               = StackType_Graph1D;
     uiState->item[uiState->itemCount].graph1d.values     = values;
     uiState->item[uiState->itemCount].graph1d.valueCount = valueCount;
@@ -252,7 +279,7 @@ void UI_Graph1D(UI_State* uiState, float* values, int valueCount, UI_GraphType1d
 void UI_Graph2D(UI_State* uiState, Vector2Float* values, int valueCount, UI_GraphType2d graphType)
 {
     assert(values != NULL);
-    assert(uiState->itemCount < UI_MAX_STACK_DEPTH);
+    assert(uiState->itemCount < uiState->itemCapacity);
     uiState->item[uiState->itemCount].type               = StackType_Graph2D;
     uiState->item[uiState->itemCount].graph2d.values     = values;
     uiState->item[uiState->itemCount].graph2d.valueCount = valueCount;
@@ -411,7 +438,6 @@ static void DrawButtonItem(UI_State* uiState, int childId, Vector4Float childBou
 
     const char*  text      = uiState->item[childId].button.text;
     float        scale     = uiState->item[childId].button.scale;
-    uint16_t     wid       = uiState->item[childId].button.widgetId;
     TextureData* fontAtlas = uiState->item[childId].button.font;
 
     float  charWidth  = (fontAtlas ? (float)fontAtlas[0].size.x : 8.0f) * scale;
@@ -456,17 +482,18 @@ static void DrawButtonItem(UI_State* uiState, int childId, Vector4Float childBou
     }
 
     if (hovered && Input_IsMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT))
-        uiState->buttonClicked[wid] = true;
+        uiState->widgetState[uiState->item[childId].button.widgetStateIndex].buttonClicked = true;
 }
 
 static void DrawSliderItem(UI_State* uiState, int childId, Vector4Float childBounds, UI_CenterType childCenter)
 {
     (void)childCenter;
 
-    uint16_t wid = uiState->item[childId].slider.widgetId;
-    float    val = uiState->sliderDragging[wid] ? uiState->sliderValue[wid] : uiState->item[childId].slider.value;
-    float    min = uiState->item[childId].slider.min;
-    float    max = uiState->item[childId].slider.max;
+    float val = uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderDragging ?
+                    uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderValue :
+                    uiState->item[childId].slider.value;
+    float min = uiState->item[childId].slider.min;
+    float max = uiState->item[childId].slider.max;
 
     float trackH = childBounds.h * 0.3f;
     float trackY = childBounds.y + (childBounds.h - trackH) * 0.5f;
@@ -491,13 +518,13 @@ static void DrawSliderItem(UI_State* uiState, int childId, Vector4Float childBou
     bool         hovered  = PointInRect(uiState, mousePos, trackRect) || PointInRect(uiState, mousePos, thumbRect);
 
     if (Input_IsMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT) && hovered)
-        uiState->sliderDragging[wid] = true;
+        uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderDragging = true;
 
-    if (uiState->sliderDragging[wid])
+    if (uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderDragging)
     {
         if (Input_IsMouseButtonReleased(INPUT_MOUSE_BUTTON_LEFT))
         {
-            uiState->sliderDragging[wid] = false;
+            uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderDragging = false;
         }
         else
         {
@@ -506,7 +533,7 @@ static void DrawSliderItem(UI_State* uiState, int childId, Vector4Float childBou
                 nt = 0;
             if (nt > 1)
                 nt = 1;
-            uiState->sliderValue[wid] = min + nt * (max - min);
+            uiState->widgetState[uiState->item[childId].slider.widgetStateIndex].sliderValue = min + nt * (max - min);
         }
     }
 }
@@ -519,7 +546,6 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
     int          itemCount  = uiState->item[childId].list.itemCount;
     float        textScale  = uiState->item[childId].list.textScale;
     float        itemH      = uiState->item[childId].list.itemHeight;
-    uint16_t     wid        = uiState->item[childId].list.widgetId;
     TextureData* fontAtlas  = uiState->item[childId].list.font;
     bool         showScroll = uiState->item[childId].list.showScroll;
     float        charWidth  = (fontAtlas ? (float)fontAtlas[0].size.x : 8.0f) * textScale;
@@ -529,7 +555,7 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
     bool         mouseOverList =
         PointInRect(uiState, mousePos, (Rectangle){ childBounds.x, childBounds.y, childBounds.w, childBounds.h });
 
-    float listScroll  = uiState->scrollOffset[wid];
+    float listScroll  = uiState->widgetState[uiState->item[childId].list.widgetStateIndex].scrollOffset;
     float totalHeight = itemCount * itemH;
     float maxScroll   = totalHeight - childBounds.h;
     if (maxScroll < 0)
@@ -541,7 +567,7 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
         listScroll = 0;
     if (listScroll > maxScroll)
         listScroll = maxScroll;
-    uiState->scrollOffset[wid] = listScroll;
+    uiState->widgetState[uiState->item[childId].list.widgetStateIndex].scrollOffset = listScroll;
 
     float itemWidth      = childBounds.w;
     float scrollbarWidth = 8;
@@ -557,8 +583,10 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
         Rectangle itemRect = { childBounds.x, iy, itemWidth, itemH };
         bool      hover    = mouseOverList && PointInRect(uiState, mousePos, itemRect);
 
-        Color bgCol = (i == uiState->listSelected[wid]) ? uiState->theme.listSelected : (Color){ 0, 0, 0, 0 };
-        if (hover && i != uiState->listSelected[wid])
+        Color bgCol = (i == uiState->widgetState[uiState->item[childId].list.widgetStateIndex].listSelected) ?
+                          uiState->theme.listSelected :
+                          (Color){ 0, 0, 0, 0 };
+        if (hover && i != uiState->widgetState[uiState->item[childId].list.widgetStateIndex].listSelected)
             bgCol = uiState->theme.listHover;
 
         if (bgCol.a > 0)
@@ -585,7 +613,7 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
         }
 
         if (hover && Input_IsMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT))
-            uiState->listSelected[wid] = i;
+            uiState->widgetState[uiState->item[childId].list.widgetStateIndex].listSelected = i;
     }
 
     if (showScroll && maxScroll > 0)
@@ -606,7 +634,6 @@ static void DrawToggleItem(UI_State* uiState, int childId, Vector4Float childBou
 
     const char*  text      = uiState->item[childId].button.text;
     float        scale     = uiState->item[childId].button.scale;
-    uint16_t     wid       = uiState->item[childId].button.widgetId;
     TextureData* fontAtlas = uiState->item[childId].button.font;
 
     float  charWidth  = (fontAtlas ? (float)fontAtlas[0].size.x : 8.0f) * scale;
@@ -626,7 +653,7 @@ static void DrawToggleItem(UI_State* uiState, int childId, Vector4Float childBou
     bool         hovered  = PointInRect(uiState, mousePos, rect);
     bool         pressed  = Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT) && hovered;
 
-    bool  active = uiState->toggleState[wid];
+    bool  active = uiState->widgetState[uiState->item[childId].button.widgetStateIndex].toggleState;
     Color col;
     if (active)
         col = hovered ? uiState->theme.toggleActiveHover : uiState->theme.toggleActive;
@@ -656,7 +683,7 @@ static void DrawToggleItem(UI_State* uiState, int childId, Vector4Float childBou
     }
 
     if (hovered && Input_IsMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT))
-        uiState->buttonClicked[wid] = true;
+        uiState->widgetState[uiState->item[childId].button.widgetStateIndex].buttonClicked = true;
 }
 
 static void DrawSeparatorItem(UI_State* uiState, int childId, Vector4Float childBounds, UI_CenterType childCenter)
@@ -686,14 +713,13 @@ static void DrawTileGridItem(UI_State* uiState, int childId, Vector4Float childB
     TextureData* textures     = uiState->item[childId].tileGrid.textures;
     int          textureCount = uiState->item[childId].tileGrid.textureCount;
     int          cols         = uiState->item[childId].tileGrid.cols;
-    uint16_t     wid          = uiState->item[childId].tileGrid.widgetId;
-    int          selectedTile = uiState->tileGridSelected[wid];
+    int          selectedTile = uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].tileGridSelected;
 
     float cellSize    = childBounds.w / cols;
     int   rows        = (textureCount + cols - 1) / cols;
     float totalHeight = rows * cellSize;
 
-    float gridScroll = uiState->scrollOffset[wid];
+    float gridScroll = uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].scrollOffset;
 
     Vector2Float mp        = GetMouseWorldPos(uiState);
     Rectangle    frameRect = { childBounds.x, childBounds.y, childBounds.w, childBounds.h };
@@ -704,8 +730,8 @@ static void DrawTileGridItem(UI_State* uiState, int childId, Vector4Float childB
         maxScroll = 0;
     if (hovered)
         gridScroll -= Platform_GetMouseWheelMove() * 30.0f;
-    gridScroll                 = Utils_ClampFloat(gridScroll, 0.0f, maxScroll);
-    uiState->scrollOffset[wid] = gridScroll;
+    gridScroll = Utils_ClampFloat(gridScroll, 0.0f, maxScroll);
+    uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].scrollOffset = gridScroll;
 
     for (int i = 0; i < textureCount; i++)
     {
@@ -742,9 +768,9 @@ static void DrawTileGridItem(UI_State* uiState, int childId, Vector4Float childB
             if (PointInRect(uiState, mp, cellRect))
             {
                 if (i == selectedTile)
-                    uiState->tileGridSelected[wid] = -1;
+                    uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].tileGridSelected = -1;
                 else
-                    uiState->tileGridSelected[wid] = i;
+                    uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].tileGridSelected = i;
             }
         }
     }
@@ -955,68 +981,56 @@ bool UI_IsMouseOverBounds(UI_State* uiState, Vector4Float bounds)
 
 void UI_End(UI_State* uiState)
 {
-    UI_LayoutType uiLayout = LayoutVertical;
-    struct FrameData
-    {
-        Vector4Float  bounds         = { 0, 0, 0, 0 };
-        int           childStart     = 0;
-        int           childEnd       = 0;
-        uint16_t      childCount     = 0;
-        UI_LayoutType layout         = LayoutVertical;
-        UI_CenterType center         = CenterNone;
-        Vector4Float  framePadding   = { 0, 0, 0, 0 };
-        Vector4Float  contentPadding = { 0, 0, 0, 0 };
-        UI_SizeData   size           = 0.0f;
-    } frameData[UI_MAX_STACK_DEPTH];
+    UI_LayoutType uiLayout  = LayoutVertical;
+    UI_FrameData* frameData = NULL;
 
-    uint16_t frameCount = 0;
     for (int i = 0; i < uiState->itemCount; i++)
     {
-        if (frameCount > 0)
-            frameData[frameCount - 1].childEnd = i;
+        if (frameData != NULL)
+            frameData->childEnd = i;
         switch (uiState->item[i].type)
         {
             case StackType_Frame:
-                frameCount++;
-                frameData[frameCount - 1].childStart = i + 1;
+                frameData             = &uiState->item[i].frame;
+                frameData->childStart = i + 1;
                 break;
             case StackType_Layout:
-                if (frameCount == 0)
+                if (frameData == NULL)
                     uiLayout = uiState->item[i].layout;
                 else
-                    frameData[frameCount - 1].layout = uiState->item[i].layout;
+                    frameData->layout = uiState->item[i].layout;
                 break;
             case StackType_Centering:
-                frameData[frameCount - 1].center = uiState->item[i].centeringMode;
+                frameData->center = uiState->item[i].centeringMode;
                 break;
             case StackType_Padding:
-                if (uiState->item[i].padding.type == PaddingType_Frame)
+                if (uiState->item[i].padding.type == PaddingFrame)
                 {
-                    frameData[frameCount - 1].framePadding = uiState->item[i].padding.value;
+                    frameData->framePadding = uiState->item[i].padding.value;
                 }
-                else if (uiState->item[i].padding.type == PaddingType_Content)
+                else if (uiState->item[i].padding.type == PaddingContent)
                 {
-                    frameData[frameCount - 1].contentPadding = uiState->item[i].padding.value;
+                    frameData->contentPadding = uiState->item[i].padding.value;
                 }
                 break;
             case StackType_Size:
-                frameData[frameCount - 1].size = uiState->item[i].size;
+                frameData->size = uiState->item[i].size;
                 break;
             default:
-                frameData[frameCount - 1].childCount++;
+                frameData->childCount++;
                 break;
         }
     }
 
-    assert(frameCount > 0);
-
     float    declaredSize = 0.0f;
     uint16_t autoCount    = 0;
-    for (int i = 0; i < frameCount; i++)
+    for (int i = 0; i < uiState->itemCount; i++)
     {
-        if (frameData[i].size > 0)
+        if (uiState->item[i].type != StackType_Frame)
+            continue;
+        if (uiState->item[i].frame.size > 0)
         {
-            declaredSize += frameData[i].size;
+            declaredSize += uiState->item[i].frame.size;
         }
         else
         {
@@ -1027,79 +1041,111 @@ void UI_End(UI_State* uiState)
     float        autoUnit     = (autoCount > 0) ? (1.0f - declaredSize) / autoCount : 0;
     Vector2Float rootPosition = { uiState->bounds.x, uiState->bounds.y };
 
-    for (int i = 0; i < frameCount; i++)
+    for (int i = 0; i < uiState->itemCount; i++)
     {
-        if (frameData[i].size <= 0)
+        if (uiState->item[i].type != StackType_Frame)
+            continue;
+        if (uiState->item[i].frame.size <= 0)
         {
-            frameData[i].size = autoUnit;
+            uiState->item[i].frame.size = autoUnit;
         }
         switch (uiLayout)
         {
             case LayoutVertical:
-                frameData[i].bounds.x = rootPosition.x;
-                frameData[i].bounds.y = rootPosition.y;
-                frameData[i].bounds.w = uiState->bounds.w;
-                frameData[i].bounds.h = frameData[i].size * uiState->bounds.h;
-                rootPosition.y += frameData[i].bounds.h;
+                uiState->item[i].frame.bounds.x = rootPosition.x;
+                uiState->item[i].frame.bounds.y = rootPosition.y;
+                uiState->item[i].frame.bounds.w = uiState->bounds.w;
+                uiState->item[i].frame.bounds.h = uiState->item[i].frame.size * uiState->bounds.h;
+                rootPosition.y += uiState->item[i].frame.bounds.h;
                 break;
             case LayoutHorizontal:
-                frameData[i].bounds.x = rootPosition.x;
-                frameData[i].bounds.y = rootPosition.y;
-                frameData[i].bounds.w = frameData[i].size * uiState->bounds.w;
-                frameData[i].bounds.h = uiState->bounds.h;
-                rootPosition.x += frameData[i].bounds.w;
+                uiState->item[i].frame.bounds.x = rootPosition.x;
+                uiState->item[i].frame.bounds.y = rootPosition.y;
+                uiState->item[i].frame.bounds.w = uiState->item[i].frame.size * uiState->bounds.w;
+                uiState->item[i].frame.bounds.h = uiState->bounds.h;
+                rootPosition.x += uiState->item[i].frame.bounds.w;
                 break;
         }
     }
 
     Vector2Float mousePos = GetMouseWorldPos(uiState);
 
-    for (int i = 0; i < frameCount; i++)
+    for (int i = 0; i < uiState->itemCount; i++)
     {
-        DrawBevel(uiState, frameData[i].bounds, uiState->theme.frameBg, true);
+        if (uiState->item[i].type != StackType_Frame)
+            continue;
+        DrawBevel(uiState, uiState->item[i].frame.bounds, uiState->theme.frameBg, true);
 
-        bool mouseOverFrame = PointInRect(
-            uiState, mousePos,
-            (Rectangle){ frameData[i].bounds.x, frameData[i].bounds.y, frameData[i].bounds.w, frameData[i].bounds.h });
+        bool mouseOverFrame =
+            PointInRect(uiState, mousePos,
+                        (Rectangle){ uiState->item[i].frame.bounds.x, uiState->item[i].frame.bounds.y,
+                                     uiState->item[i].frame.bounds.w, uiState->item[i].frame.bounds.h });
         uiState->mouseCaptured |= mouseOverFrame;
 
-        frameData[i].bounds.x += frameData[i].framePadding.x;
-        frameData[i].bounds.y += frameData[i].framePadding.y;
-        frameData[i].bounds.w -= frameData[i].framePadding.x + frameData[i].framePadding.w;
-        frameData[i].bounds.h -= frameData[i].framePadding.y + frameData[i].framePadding.h;
+        uiState->item[i].frame.bounds.x += uiState->item[i].frame.framePadding.x;
+        uiState->item[i].frame.bounds.y += uiState->item[i].frame.framePadding.y;
+        uiState->item[i].frame.bounds.w -=
+            uiState->item[i].frame.framePadding.x + uiState->item[i].frame.framePadding.w;
+        uiState->item[i].frame.bounds.h -=
+            uiState->item[i].frame.framePadding.y + uiState->item[i].frame.framePadding.h;
 
-        uint16_t childIndex = 0;
-        for (int j = frameData[i].childStart; j < frameData[i].childEnd + 1; j++)
+        bool     childScrollable = false;
+        uint16_t childIndex      = 0;
+        for (int j = uiState->item[i].frame.childStart; j < uiState->item[i].frame.childEnd + 1; j++)
         {
             if (!IsChildRenderable(uiState->item[j].type))
                 continue;
             uint16_t      childId     = j;
-            UI_CenterType childCenter = frameData[i].center;
-            Vector4Float  childBounds = frameData[i].bounds;
-            float slotH = (frameData[i].layout == LayoutVertical) ? frameData[i].bounds.h / frameData[i].childCount :
-                                                                    frameData[i].bounds.h;
-            float slotW = (frameData[i].layout == LayoutHorizontal) ? frameData[i].bounds.w / frameData[i].childCount :
-                                                                      frameData[i].bounds.w;
+            UI_CenterType childCenter = uiState->item[i].frame.center;
+            Vector4Float  childBounds = uiState->item[i].frame.bounds;
+            float         slotH       = (uiState->item[i].frame.layout == LayoutVertical) ?
+                                            uiState->item[i].frame.bounds.h / uiState->item[i].frame.childCount :
+                                            uiState->item[i].frame.bounds.h;
+            float         slotW       = (uiState->item[i].frame.layout == LayoutHorizontal) ?
+                                            uiState->item[i].frame.bounds.w / uiState->item[i].frame.childCount :
+                                            uiState->item[i].frame.bounds.w;
 
-            if (frameData[i].layout == LayoutVertical)
+            if (uiState->item[i].frame.scrollable)
             {
-                childBounds.x = frameData[i].bounds.x;
-                childBounds.y = frameData[i].bounds.y + (childIndex * slotH);
+                if (uiState->item[i].frame.layout == LayoutVertical)
+                {
+                    slotH = uiState->item[i].frame.scrollContentHeight;
+                    childBounds.y -= uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset;
+                }
+                else
+                {
+                    slotW = uiState->item[i].frame.scrollContentHeight;
+                    childBounds.x -= uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset;
+                }
+            }
+
+            if (uiState->item[i].frame.layout == LayoutVertical)
+            {
+                childBounds.x = uiState->item[i].frame.bounds.x;
+                childBounds.y = uiState->item[i].frame.bounds.y + (childIndex * slotH);
                 childBounds.w = slotW;
                 childBounds.h = slotH;
+                if (uiState->item[i].frame.scrollable)
+                {
+                    childBounds.y -= uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset;
+                }
             }
             else
             {
-                childBounds.x = frameData[i].bounds.x + (childIndex * slotW);
-                childBounds.y = frameData[i].bounds.y;
+                childBounds.x = uiState->item[i].frame.bounds.x + (childIndex * slotW);
+                childBounds.y = uiState->item[i].frame.bounds.y;
                 childBounds.w = slotW;
                 childBounds.h = slotH;
+                if (uiState->item[i].frame.scrollable)
+                {
+                    childBounds.x -= uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset;
+                }
             }
 
-            childBounds.x += frameData[i].contentPadding.x;
-            childBounds.y += frameData[i].contentPadding.y;
-            childBounds.w -= frameData[i].contentPadding.x + frameData[i].contentPadding.w;
-            childBounds.h -= frameData[i].contentPadding.y + frameData[i].contentPadding.h;
+            childBounds.x += uiState->item[i].frame.contentPadding.x;
+            childBounds.y += uiState->item[i].frame.contentPadding.y;
+            childBounds.w -= uiState->item[i].frame.contentPadding.x + uiState->item[i].frame.contentPadding.w;
+            childBounds.h -= uiState->item[i].frame.contentPadding.y + uiState->item[i].frame.contentPadding.h;
 
             Rectangle worldRectBounds;
             worldRectBounds.x      = childBounds.x / uiState->camera->zoom + uiState->camera->position.x;
@@ -1112,6 +1158,31 @@ void UI_End(UI_State* uiState)
             RenderStack_PopClip(uiState->renderStack);
 
             childIndex++;
+            bool mouseOverChild = PointInRect(
+                uiState, mousePos, (Rectangle){ childBounds.x, childBounds.y, childBounds.w, childBounds.h });
+            if ((uiState->item[childId].type == StackType_Slider || uiState->item[childId].type == StackType_List)
+                && mouseOverChild)
+            {
+                childScrollable |= true;
+            }
+        }
+        if (Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT) && mouseOverFrame)
+        {
+            childScrollable |= false;
+        }
+        if (uiState->item[i].frame.scrollable && !childScrollable && mouseOverFrame
+            && Platform_GetMouseWheelMove() != 0)
+        {
+            float maxScroll = uiState->item[i].frame.childCount * uiState->item[i].frame.scrollContentHeight
+                              - ((uiState->item[i].frame.layout == LayoutVertical) ? uiState->item[i].frame.bounds.h :
+                                                                                     uiState->item[i].frame.bounds.w);
+            float scrollOffset = uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset;
+            scrollOffset -= Platform_GetMouseWheelMove() * 30.0f;
+            if (scrollOffset < 0)
+                scrollOffset = 0;
+            if (scrollOffset > maxScroll)
+                scrollOffset = maxScroll;
+            uiState->widgetState[uiState->item[i].frame.widgetStateIndex].scrollOffset = scrollOffset;
         }
     }
 }

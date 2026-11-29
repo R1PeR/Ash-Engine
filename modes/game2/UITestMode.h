@@ -49,6 +49,7 @@ struct UITestMode
     Window*     window;
     DeltaTime   deltaTime;
     Camera2D    camera;
+    Arena*      arena;
 };
 
 void UITestMode_OnStart(Context* context, void* data);

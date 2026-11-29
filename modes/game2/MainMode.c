@@ -43,8 +43,9 @@ void UpdateDebug(MainMode* state)
     UI_Frame(&state->uiState);
     {
         UI_Layout(&state->uiState, LayoutVertical);
-        // UI_Center(Center);
-        UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.005, 0.005, 0.005, 0.005 }));
+        UI_Center(&state->uiState, CenterVertical);
+        UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.005, 0.005, 0.000, 0.000 }), PaddingFrame);
+        UI_Padding(&state->uiState, UI_GetSize(&state->uiState, { 0.000, 0.000, 0.005, 0.005 }), PaddingFrame);
         UI_Text(&state->uiState, "DEBUG INFO", 2.0f, state->fontTextures);
         UI_Text(&state->uiState, fps, 1.0f, state->fontTextures);
         UI_Text(&state->uiState, deltaTime, 1.0f, state->fontTextures);
@@ -459,7 +460,7 @@ void MainMode_OnStart(Context* context, void* data)
     state->cameraEntity.position.y = camera->position.y;
     state->cameraEntity.scale      = 1.0f / camera->zoom;
 
-    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera);
+    UI_Initialize(&state->uiState, &state->renderStack, state->window, &state->camera, state->arena, 16, 16);
     UI_SetParentEntity(&state->uiState, &state->cameraEntity);
 
     RenderStack_Initialize(&state->renderStack, state->renderStackItems, RENDERSTACKITEM_MAX);
