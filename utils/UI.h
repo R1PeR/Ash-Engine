@@ -215,12 +215,33 @@ struct UI_WidgetState
 {
     union
     {
-        bool  buttonClicked;
-        bool  toggleState;
-        float sliderValue;
-        bool  sliderDragging;
-        int   listSelected;
-        int   tileGridSelected;
+        // button
+        bool buttonClicked;
+        // toggle
+        struct
+        {
+            bool toggleClicked;
+            bool toggleState;
+        };
+        // slider
+        struct
+        {
+            float sliderValue;
+            bool  sliderDragging;
+        };
+        // list
+        struct
+        {
+            int   listSelected;
+            float listScrollOffset;
+        };
+        // tilegrid
+        struct
+        {
+            int tileGridSelected;
+            int tileScrollOffset;
+        };
+        // scroll
         float scrollOffset;
     };
 };

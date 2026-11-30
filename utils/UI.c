@@ -46,9 +46,20 @@ void UI_Initialize(UI_State* uiState, RenderStack* renderStack, Window* window, 
     uiState->widgetStateCount    = 0;
     uiState->widgetStateCapacity = stateMaxCount;
 
+    for (uint16_t i = 0; i < stateMaxCount; i++)
+    {
+        uiState->widgetState[i] = {};
+    }
+
     uiState->item         = Arena_PushArray(UI_Stack, arena, itemMaxCount);
     uiState->itemCount    = 0;
     uiState->itemCapacity = itemMaxCount;
+
+
+    for (uint16_t i = 0; i < itemMaxCount; i++)
+    {
+        uiState->item[i] = {};
+    }
 }
 
 void UI_SetParentEntity(UI_State* uiState, Entity2D* entity)
@@ -178,8 +189,10 @@ bool UI_Button(UI_State* uiState, const char* text, float scale, TextureData* fo
     uiState->item[uiState->itemCount].button.widgetStateIndex = uiState->widgetStateCount;
     uiState->itemCount++;
     uiState->widgetStateCount++;
+    bool clicked = uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked;
 
-    return uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked;
+    uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked = false;
+    return clicked;
 }
 
 float UI_Slider(UI_State* uiState, float value, float min, float max)
@@ -236,7 +249,9 @@ bool UI_Toggle(UI_State* uiState, const char* text, bool active, float scale, Te
     uiState->itemCount++;
     uiState->widgetStateCount++;
 
-    return uiState->widgetState[uiState->widgetStateCount - 1].buttonClicked;
+    bool clicked = uiState->widgetState[uiState->widgetStateCount - 1].toggleClicked;
+    uiState->widgetState[uiState->widgetStateCount - 1].toggleClicked = false;
+    return clicked;
 }
 
 void UI_Separator(UI_State* uiState)
@@ -555,7 +570,7 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
     bool         mouseOverList =
         PointInRect(uiState, mousePos, (Rectangle){ childBounds.x, childBounds.y, childBounds.w, childBounds.h });
 
-    float listScroll  = uiState->widgetState[uiState->item[childId].list.widgetStateIndex].scrollOffset;
+    float listScroll  = uiState->widgetState[uiState->item[childId].list.widgetStateIndex].listScrollOffset;
     float totalHeight = itemCount * itemH;
     float maxScroll   = totalHeight - childBounds.h;
     if (maxScroll < 0)
@@ -567,7 +582,7 @@ static void DrawListItem(UI_State* uiState, int childId, Vector4Float childBound
         listScroll = 0;
     if (listScroll > maxScroll)
         listScroll = maxScroll;
-    uiState->widgetState[uiState->item[childId].list.widgetStateIndex].scrollOffset = listScroll;
+    uiState->widgetState[uiState->item[childId].list.widgetStateIndex].listScrollOffset = listScroll;
 
     float itemWidth      = childBounds.w;
     float scrollbarWidth = 8;
@@ -683,7 +698,7 @@ static void DrawToggleItem(UI_State* uiState, int childId, Vector4Float childBou
     }
 
     if (hovered && Input_IsMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT))
-        uiState->widgetState[uiState->item[childId].button.widgetStateIndex].buttonClicked = true;
+        uiState->widgetState[uiState->item[childId].button.widgetStateIndex].toggleClicked = true;
 }
 
 static void DrawSeparatorItem(UI_State* uiState, int childId, Vector4Float childBounds, UI_CenterType childCenter)
@@ -719,7 +734,7 @@ static void DrawTileGridItem(UI_State* uiState, int childId, Vector4Float childB
     int   rows        = (textureCount + cols - 1) / cols;
     float totalHeight = rows * cellSize;
 
-    float gridScroll = uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].scrollOffset;
+    float gridScroll = uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].tileScrollOffset;
 
     Vector2Float mp        = GetMouseWorldPos(uiState);
     Rectangle    frameRect = { childBounds.x, childBounds.y, childBounds.w, childBounds.h };
@@ -731,7 +746,7 @@ static void DrawTileGridItem(UI_State* uiState, int childId, Vector4Float childB
     if (hovered)
         gridScroll -= Platform_GetMouseWheelMove() * 30.0f;
     gridScroll = Utils_ClampFloat(gridScroll, 0.0f, maxScroll);
-    uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].scrollOffset = gridScroll;
+    uiState->widgetState[uiState->item[childId].tileGrid.widgetStateIndex].tileScrollOffset = gridScroll;
 
     for (int i = 0; i < textureCount; i++)
     {

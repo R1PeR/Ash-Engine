@@ -13,7 +13,7 @@
 void UpdateDebug(MainMode* state)
 {
     char fps[32];
-    snprintf(fps, sizeof(fps), "FPS: %d", (int)(1.0f / state->gameData.dt));
+    snprintf(fps, sizeof(fps), "FPS: %d", state->gameData.dt > 0.0f ? (int)(1.0f / state->gameData.dt) : 0);
     char deltaTime[32];
     snprintf(deltaTime, sizeof(deltaTime), "Delta Time: %.4f", state->gameData.dt);
     char playerPos[32];
@@ -378,41 +378,6 @@ void MainMode_OnStart(Context* context, void* data)
     state->gameData.player.collider.size   = (Vector2Float){ 16.0f, 16.0f };
     AnimatedSprite_Initialize(&state->gameData.player.sprite);
 
-    // if (g_editorTestMapData.isValid)
-    // {
-    //     /* Build platforms from editor SOLID / JUMP_PLATFORM tiles */
-    //     for (int l = 0; l < MAP_MAX_LAYERS; l++)
-    //     {
-    //         TileLayer* layer = &g_editorTestMapData.mapData.layers[l];
-    //         for (int i = 0; i < (int)layer->tileCount; i++)
-    //         {
-    //             Tile* tile = &layer->tiles[i];
-    //             if ((tile->type == TILE_TYPE_SOLID || tile->type == TILE_TYPE_JUMP_PLATFORM)
-    //                 && state->gameData.map.platformCount < 128)
-    //             {
-    //                 Platform* p = &state->gameData.map.platforms[state->gameData.map.platformCount++];
-    //                 Entity2D_Initialize(&p->entity);
-    //                 Collider2D_Initialize(&p->collider);
-    //                 Sprite_Initialize(&p->sprite);
-    //                 p->entity.position.x = (float)(tile->position.x * TILE_SIZE);
-    //                 p->entity.position.y = (float)(tile->position.y * TILE_SIZE);
-    //                 p->collider.parent   = &p->entity;
-    //                 p->collider.size     = (Vector2Float){ (float)TILE_SIZE, (float)TILE_SIZE };
-    //             }
-    //             if (tile->type == TILE_TYPE_PLAYER_SPAWN)
-    //             {
-    //                 state->gameData.player.entity.position.x = (float)(tile->position.x * TILE_SIZE);
-    //                 state->gameData.player.entity.position.y = (float)(tile->position.y * TILE_SIZE);
-    //             }
-    //         }
-    //     }
-    //     /* Load tileset for visual rendering */
-    //     editorTileAtlasBase = Texture_LoadTexture("resources/sprites/tileset.png", NULL);
-    //     if (Texture_CreateTextureAtlas(editorTileAtlasBase, MAP_TILESET_COLS, MAP_TILESET_ROWS, editorTileTextures))
-    //         editorTilesLoaded = true;
-    // }
-    // else
-    // {
     Entity2D_Initialize(&state->gameData.map.platforms[0].entity);
     Collider2D_Initialize(&state->gameData.map.platforms[0].collider);
     Sprite_Initialize(&state->gameData.map.platforms[0].sprite);
@@ -507,11 +472,6 @@ void MainMode_OnStop(Context* context, void* data)
 {
     (void)context;
     (void)data;
-    // if (editorTilesLoaded)
-    // {
-    //     Texture_UnloadTexture(&editorTileAtlasBase);
-    // }
-    // g_editorTestMapData.isValid = false;
 }
 
 void MainMode_OnResume(Context* context, void* data)
